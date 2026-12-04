@@ -175,6 +175,17 @@ export class XComponent {
         expect(result.readContent('/src/app/app.html')).toBe(`<p-datepicker [(ngModel)]="date"></p-datepicker>\n<p-datePicker [showIcon]="true"></p-datePicker>\n<p-date-picker></p-date-picker>\n<p-select showTransitionOptions="150ms"></p-select>\n`);
     });
 
+    it('removes transitionOptions from p-panelmenu and its aliases, but not from other selectors', async () => {
+        const runner = createMigrationRunner();
+        const tree = createAppTree({
+            '/src/app/app.html': `<p-panelmenu [model]="items" transitionOptions="300ms"></p-panelmenu>\n<p-panelMenu [transitionOptions]="t" [model]="items"></p-panelMenu>\n<p-panel-menu [model]="items" [multiple]="true" transitionOptions="300ms"></p-panel-menu>\n<p-dialog transitionOptions="150ms"></p-dialog>\n`
+        });
+        const result = await runner.runSchematic('remove-dead-inputs', {}, tree);
+        expect(result.readContent('/src/app/app.html')).toBe(
+            `<p-panelmenu [model]="items"></p-panelmenu>\n<p-panelMenu [model]="items"></p-panelMenu>\n<p-panel-menu [model]="items" [multiple]="true"></p-panel-menu>\n<p-dialog transitionOptions="150ms"></p-dialog>\n`
+        );
+    });
+
     it('removes showTransitionOptions/hideTransitionOptions from p-galleria', async () => {
         const runner = createMigrationRunner();
         const tree = createAppTree({
