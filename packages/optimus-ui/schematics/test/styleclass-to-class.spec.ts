@@ -990,4 +990,42 @@ describe('styleclass-to-class', () => {
         expect(infos.join('\n')).toContain('No usages of styleClass on the migrated selectors were found to rewrite.');
         expect(warnings.join('\n')).toBe('');
     });
+
+    it('rewrites styleClass inside a template constant of the same file, once when two components share it', async () => {
+        const runner = createMigrationRunner();
+        const tree = createAppTree({
+            '/src/app/card.component.ts': `import { Component } from '@angular/core';\nconst TEMPLATE = \`<p-toast styleClass="my-toast"></p-toast>\`;\n@Component({ selector: 'app-card', template: TEMPLATE })\nexport class CardComponent {}\n@Component({ selector: 'app-other-card', template: TEMPLATE })\nexport class OtherCardComponent {}\n`
+        });
+        const result = await runner.runSchematic('styleclass-to-class', {}, tree);
+        expect(result.readContent('/src/app/card.component.ts')).toBe(
+            `import { Component } from '@angular/core';\nconst TEMPLATE = \`<p-toast class="my-toast"></p-toast>\`;\n@Component({ selector: 'app-card', template: TEMPLATE })\nexport class CardComponent {}\n@Component({ selector: 'app-other-card', template: TEMPLATE })\nexport class OtherCardComponent {}\n`
+        );
+    });
+
+    it('reports a component template that is not a string literal or a same-file constant for manual review', async () => {
+        const runner = createMigrationRunner();
+        const warnings: string[] = [];
+        runner.logger.subscribe((entry) => {
+            if (entry.level === 'warn') {
+                warnings.push(entry.message);
+            }
+        });
+        const source = `import { Component } from '@angular/core';\nimport { SHARED } from './shared';\n@Component({\n    selector: 'app-a',\n    template: '<p-toast ' + 'styleClass="x"></p-toast>'\n})\nexport class AComponent {}\n@Component({\n    selector: 'app-b',\n    template: SHARED\n})\nexport class BComponent {}\n`;
+        const tree = createAppTree({ '/src/app/card.component.ts': source });
+        const result = await runner.runSchematic('styleclass-to-class', {}, tree);
+        expect(result.readContent('/src/app/card.component.ts')).toBe(source);
+        const output = warnings.join('\n');
+        expect(output).toContain('could not be inspected');
+        expect(output).toContain('/src/app/card.component.ts:5');
+        expect(output).toContain('/src/app/card.component.ts:10');
+    });
+
+    it('treats a backslash before the closing quote of an attribute value as an ordinary character', async () => {
+        const runner = createMigrationRunner();
+        const tree = createAppTree({
+            '/src/app/app.html': `<p-toast data-path="C:\\dir\\" styleClass="my-toast"></p-toast>\n<p-toast styleClass="second"></p-toast>\n`
+        });
+        const result = await runner.runSchematic('styleclass-to-class', {}, tree);
+        expect(result.readContent('/src/app/app.html')).toBe(`<p-toast data-path="C:\\dir\\" class="my-toast"></p-toast>\n<p-toast class="second"></p-toast>\n`);
+    });
 });

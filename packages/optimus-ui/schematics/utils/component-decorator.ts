@@ -52,3 +52,30 @@ export function isComponentDecoratorExpression(expression: ts.LeftHandSideExpres
     }
     return ts.isPropertyAccessExpression(expression) && ts.isIdentifier(expression.expression) && expression.name.text === 'Component' && bindings.namespaces.has(expression.expression.text);
 }
+
+/**
+ * The string literal that holds a component's inline template, given the initializer of its `template`
+ * property: the initializer itself when it is a string literal, or the initializer of the top-level
+ * `const` of the same file that it names (`const TEMPLATE = \`...\`; @Component({ template: TEMPLATE })`).
+ * Undefined when the template is built in any other way (a concatenation, a template with
+ * substitutions, an imported constant, a call), which a migration cannot rewrite and should report.
+ */
+export function resolveTemplateLiteral(initializer: ts.Expression): ts.StringLiteralLike | undefined {
+    if (ts.isStringLiteralLike(initializer)) {
+        return initializer;
+    }
+    if (!ts.isIdentifier(initializer)) {
+        return undefined;
+    }
+    for (const statement of initializer.getSourceFile().statements) {
+        if (!ts.isVariableStatement(statement) || !(statement.declarationList.flags & ts.NodeFlags.Const)) {
+            continue;
+        }
+        for (const declaration of statement.declarationList.declarations) {
+            if (ts.isIdentifier(declaration.name) && declaration.name.text === initializer.text) {
+                return declaration.initializer && ts.isStringLiteralLike(declaration.initializer) ? declaration.initializer : undefined;
+            }
+        }
+    }
+    return undefined;
+}

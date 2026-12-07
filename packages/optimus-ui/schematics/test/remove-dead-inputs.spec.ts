@@ -388,4 +388,40 @@ export class XComponent {
         expect(infos.join('\n')).toContain('No bindings for the removed inputs were found to remove.');
         expect(warnings.join('\n')).toBe('');
     });
+
+    it('removes dead inputs inside a template constant of the same file', async () => {
+        const runner = createMigrationRunner();
+        const tree = createAppTree({
+            '/src/app/app.component.ts': `import { Component } from '@angular/core';\nconst TEMPLATE = \`<p-toast showTransitionOptions=".3s" [life]="3000"></p-toast>\`;\n@Component({ selector: 'app-root', template: TEMPLATE })\nexport class AppComponent {}\n`
+        });
+        const result = await runner.runSchematic('remove-dead-inputs', {}, tree);
+        expect(result.readContent('/src/app/app.component.ts')).toBe(
+            `import { Component } from '@angular/core';\nconst TEMPLATE = \`<p-toast [life]="3000"></p-toast>\`;\n@Component({ selector: 'app-root', template: TEMPLATE })\nexport class AppComponent {}\n`
+        );
+    });
+
+    it('reports a component template that is not a string literal or a same-file constant for manual review', async () => {
+        const runner = createMigrationRunner();
+        const warnings: string[] = [];
+        runner.logger.subscribe((entry) => {
+            if (entry.level === 'warn') {
+                warnings.push(entry.message);
+            }
+        });
+        const source = `import { Component } from '@angular/core';\nimport { SHARED } from './shared';\n@Component({\n    selector: 'app-root',\n    template: SHARED\n})\nexport class AppComponent {}\n`;
+        const tree = createAppTree({ '/src/app/app.component.ts': source });
+        const result = await runner.runSchematic('remove-dead-inputs', {}, tree);
+        expect(result.readContent('/src/app/app.component.ts')).toBe(source);
+        expect(warnings.join('\n')).toContain('could not be inspected');
+        expect(warnings.join('\n')).toContain('/src/app/app.component.ts:5');
+    });
+
+    it('treats a backslash before the closing quote of an attribute value as an ordinary character', async () => {
+        const runner = createMigrationRunner();
+        const tree = createAppTree({
+            '/src/app/app.html': `<p-toast data-path="C:\\dir\\" showTransitionOptions=".3s"></p-toast>\n`
+        });
+        const result = await runner.runSchematic('remove-dead-inputs', {}, tree);
+        expect(result.readContent('/src/app/app.html')).toBe(`<p-toast data-path="C:\\dir\\"></p-toast>\n`);
+    });
 });

@@ -81,6 +81,7 @@ export default function (): Rule {
         let filesChanged = 0;
         let attrsRemoved = 0;
         const leftovers: string[] = [];
+        const manual: string[] = [];
 
         tree.visit((path) => {
             if (SKIP_DIRS.test(path)) {
@@ -112,6 +113,9 @@ export default function (): Rule {
                     attrsRemoved += result.removed.length;
                     context.logger.info(`${path}: removed ${result.removed.join(', ')} binding(s) from inline template`);
                 }
+                for (const line of result.manualLines ?? []) {
+                    manual.push(`${path}:${line}`);
+                }
                 const allNames = Array.from(new Set(REMOVED_INPUT_GROUPS.filter((group) => group.reportLeftovers !== false).flatMap((group) => group.names)));
                 const lines = findLeftoversInTypeScript(path, text, allNames);
                 for (const line of lines) {
@@ -132,6 +136,15 @@ export default function (): Rule {
             );
             for (const leftover of leftovers) {
                 context.logger.warn(`  ${leftover}`);
+            }
+        }
+
+        if (manual.length > 0) {
+            context.logger.warn(
+                `Found ${manual.length} component template(s) that could not be inspected — the template is not a string literal or a constant of the same file. Check them manually for the removed inputs on ${Array.from(new Set(REMOVED_INPUT_GROUPS.map((group) => group.selector))).join(', ')}:`
+            );
+            for (const entry of manual) {
+                context.logger.warn(`  ${entry}`);
             }
         }
 

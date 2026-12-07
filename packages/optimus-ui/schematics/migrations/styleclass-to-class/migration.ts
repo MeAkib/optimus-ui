@@ -74,6 +74,7 @@ export default function (): Rule {
         let filesChanged = 0;
         let attrsRewritten = 0;
         const conflicts: string[] = [];
+        const manual: string[] = [];
 
         tree.visit((path) => {
             if (SKIP_DIRS.test(path)) {
@@ -109,6 +110,9 @@ export default function (): Rule {
                 for (const line of result.conflictLines) {
                     conflicts.push(`${path}:${line}`);
                 }
+                for (const line of result.manualLines ?? []) {
+                    manual.push(`${path}:${line}`);
+                }
             }
         });
 
@@ -122,6 +126,15 @@ export default function (): Rule {
             context.logger.warn(`Found ${conflicts.length} styleClass usage(s) that need manual review — the same element already binds class/[class] in a way that could not be merged automatically:`);
             for (const conflict of conflicts) {
                 context.logger.warn(`  ${conflict}`);
+            }
+        }
+
+        if (manual.length > 0) {
+            context.logger.warn(
+                `Found ${manual.length} component template(s) that could not be inspected — the template is not a string literal or a constant of the same file. Check them manually for styleClass/[styleClass] on ${MIGRATED_SELECTORS.join(', ')}:`
+            );
+            for (const entry of manual) {
+                context.logger.warn(`  ${entry}`);
             }
         }
 

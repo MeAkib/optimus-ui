@@ -1,6 +1,6 @@
 import * as ts from 'typescript';
 
-import { isComponentDecoratorExpression } from './component-decorator';
+import { isComponentDecoratorExpression, resolveTemplateLiteral } from './component-decorator';
 
 interface Edit {
     start: number;
@@ -18,6 +18,11 @@ export interface StyleClassResult {
      * conflicting `class`/`[class]` binding that a rewrite could not merge automatically.
      */
     conflictLines: number[];
+    /**
+     * 1-based line numbers of component `template` properties that could not be inspected because the
+     * template is not a string literal or a same-file constant (see `resolveTemplateLiteral`).
+     */
+    manualLines?: number[];
 }
 
 /**
@@ -36,10 +41,7 @@ function findOpeningTags(html: string, selector: string): Array<{ start: number;
         while (i < html.length) {
             const ch = html[i];
             if (quote) {
-                if (ch === '\\') {
-                    i += 2;
-                    continue;
-                }
+                // HTML attribute values have no escapes: a backslash is an ordinary character
                 if (ch === quote) {
                     quote = null;
                 }
@@ -67,7 +69,7 @@ function findOpeningTags(html: string, selector: string): Array<{ start: number;
  * (`name=x`, captured in group 4) — so `class=existing` is recognized just like `class="existing"`.
  */
 function makeAttrRegex(namePattern: string): RegExp {
-    return new RegExp(`(\\s${namePattern}\\s*=\\s*)(?:(["'])((?:\\\\.|(?!\\2)[^\\\\])*)\\2|([^\\s/>"']+))`);
+    return new RegExp(`(\\s${namePattern}\\s*=\\s*)(?:(["'])((?:(?!\\2)[\\s\\S])*)\\2|([^\\s/>"']+))`);
 }
 
 const STATIC_STYLE_CLASS = makeAttrRegex('styleClass');
@@ -122,12 +124,6 @@ function maskQuotedValues(tag: string): string {
     while (i < out.length) {
         const ch = out[i];
         if (quote) {
-            if (ch === '\\' && i + 1 < out.length) {
-                out[i] = MASK;
-                out[i + 1] = MASK;
-                i += 2;
-                continue;
-            }
             if (ch === quote) {
                 quote = null;
                 i++;
@@ -333,8 +329,9 @@ function encodeLiteralBody(node: ts.StringLiteralLike, value: string): string {
 
 /**
  * Same rewrite, applied only inside the `template: \`...\`` string literal of an `@Component`
- * decorator in a TypeScript source file, so unrelated string literals elsewhere in the file are
- * never touched. Conflict line numbers are relative to the whole TypeScript file.
+ * decorator in a TypeScript source file (or the same-file `const` that `template` names), so
+ * unrelated string literals elsewhere in the file are never touched. A template built in any other
+ * way is reported in `manualLines`. Conflict line numbers are relative to the whole TypeScript file.
  *
  * Uses `initializer.text` — TypeScript's own decoded value of the string literal — rather than
  * slicing the raw source text between its quotes, since the raw text still carries the literal's
@@ -348,11 +345,17 @@ export function rewriteStyleClassInTypeScript(fileName: string, text: string, se
     const edits: Edit[] = [];
     let rewritten = 0;
     const conflictLines: number[] = [];
+    const manualLines: number[] = [];
+    // a template constant shared by several components is rewritten once
+    const visited = new Set<ts.Node>();
 
     const visit = (node: ts.Node): void => {
         if (ts.isPropertyAssignment(node) && isDirectComponentTemplateProperty(node)) {
-            const initializer = node.initializer;
-            if (ts.isStringLiteralLike(initializer)) {
+            const initializer = resolveTemplateLiteral(node.initializer);
+            if (!initializer) {
+                manualLines.push(sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1);
+            } else if (!visited.has(initializer)) {
+                visited.add(initializer);
                 const body = initializer.text;
                 const result = rewriteStyleClassInHtml(body, selectors);
                 if (result.changed) {
@@ -373,14 +376,14 @@ export function rewriteStyleClassInTypeScript(fileName: string, text: string, se
     visit(sourceFile);
 
     if (edits.length === 0) {
-        return { text, changed: false, rewritten, conflictLines };
+        return { text, changed: false, rewritten, conflictLines, manualLines };
     }
     edits.sort((a, b) => b.start - a.start);
     let result = text;
     for (const edit of edits) {
         result = result.slice(0, edit.start) + edit.replacement + result.slice(edit.end);
     }
-    return { text: result, changed: true, rewritten, conflictLines };
+    return { text: result, changed: true, rewritten, conflictLines, manualLines };
 }
 
 function offsetOfLine(text: string, oneBasedLine: number): number {
