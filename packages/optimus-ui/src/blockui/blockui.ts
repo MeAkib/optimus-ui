@@ -23,6 +23,7 @@ import { BlockUiStyle } from './style/blockuistyle';
     encapsulation: ViewEncapsulation.None,
     providers: [BlockUiStyle, { provide: PARENT_INSTANCE, useExisting: BlockUI }],
     host: {
+        style: 'display: none',
         '[attr.aria-busy]': '_blocked()',
         '[class]': "cx('root')"
     },
